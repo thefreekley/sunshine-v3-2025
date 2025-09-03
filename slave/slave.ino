@@ -3,7 +3,8 @@ byte light_value = 120;
 byte mode_value = 1;
 
 #define ID_DEVICE 1
-#define MAX_MODE 48
+#define MAX_MODE 14
+#define MAX_DEVICE_ID 8
 
 #include <EEPROM.h>
 
@@ -118,16 +119,77 @@ LEDdata getFireColor_FLZ(int val);
 //void fireTick_F_Linear();
 void randomizeZones_FLZ();
 
-byte current_id = 0; 
+byte current_id = 0;
 // Визначаємо структуру перед використанням
-struct Triple {
-  uint8_t a;
-  uint8_t b;
-  uint8_t c;
+
+// прапорець для вибору набору
+boolean color_flag = false;
+
+CRGB rgbColor;    // наприклад твій R1
+CHSV hsvColor;
+
+// структура для кольору
+struct Color {
+  byte r;
+  byte g;
+  byte b;
 };
 
+// масив усіх кольорів за кодами (індекс = get_info - 101)
+Color colors[] = {
+  {180, 0, 0},    // 101 - R1
+  {255, 0, 0},    // 102 - R2
+  {255, 80, 0},   // 103 - R3
+  {255, 175, 0},  // 104 - R4
+  {255, 255, 0},  // 105 - R5
+
+  {0, 180, 0},    // 106 - G1
+  {0, 255, 0},    // 107 - G2
+  {0, 255, 175},  // 108 - G3
+  {0, 255, 255},  // 109 - G4
+  {0, 175, 255},  // 110 - G5
+
+  {0, 0, 180},    // 111 - B1
+  {0, 0, 255},    // 112 - B2
+  {80, 0, 255},   // 113 - B3
+  {120, 0, 255},  // 114 - B4
+  {255, 0, 255},  // 115 - B5
+
+  {255, 255, 255} // 116 - W
+};
+
+// два набори для збереження
+Color set1, set2;
+
+void handleColor(byte get_info, byte mode) {
+  if (get_info < 101 || get_info > 116) return; // захист від виходу за межі
+  Color c = colors[get_info - 101];
+  if (color_flag) {
+    set1 = c;
+  } else {
+    set2 = c;
+  }
+  if (mode == 0) color_flag = !color_flag;
+  else color_flag = true;
+
+
+  rgbColor = CRGB(set1.r, set1.g, set1.b);
+  CHSV hsvColor = rgb2hsv_approximate(rgbColor);
+
+  EEPROM.update(3, set1.r);
+  EEPROM.update(4, set1.g);
+  EEPROM.update(5, set1.b);
+
+  EEPROM.update(6, set2.r);
+  EEPROM.update(7, set2.g);
+  EEPROM.update(8, set2.b);
+
+}
+
+
+
 void setup() {
-   radio.begin();
+  radio.begin();
   radio.setAutoAck(true);
   radio.setRetries(0, 15);
   radio.enableAckPayload();
@@ -140,65 +202,46 @@ void setup() {
 
   radio.startListening();
 
-Serial.begin(9600);
+  Serial.begin(9600);
   current_id = EEPROM.read(0);       // адресу можна вибрати
   mode_value  = EEPROM.read(1);
   light_value  = EEPROM.read(2);
 
+  set1.r = EEPROM.read(3);
+  set1.g = EEPROM.read(4);
+  set1.b = EEPROM.read(5);
 
-  if(mode_value> MAX_MODE ) mode_value = 0;
-
-strip.setBrightness(255);
-FastLED.addLeds<WS2812B, LED_PIN, RGB>(leds1, NUM_LEDS);
-if (FIRE_PALETTE_F_Linear == 0) gPal = HeatColors_p;
-else if (FIRE_PALETTE_F_Linear == 1) gPal = CRGBPalette16( CRGB::Black, CRGB::Red, CRGB::Yellow, CRGB::White);
+  set2.r = EEPROM.read(6);
+  set2.g = EEPROM.read(7);
+  set2.b = EEPROM.read(8);
 
 
-else if (FIRE_PALETTE_F_Linear == 2) gPal = CRGBPalette16( CRGB::Black, CRGB::Blue, CRGB::Aqua, CRGB::White);
-else if (FIRE_PALETTE_F_Linear == 3) gPal = CRGBPalette16( CRGB::Black, CRGB::Red, CRGB::White);
-////////////////////////////////////////
-randomSeed(analogRead(0));
-counter_FLN = random(0, 30000);
-firePalette = CRGBPalette16(
- getFireColor_FLN(0 * 16), getFireColor_FLN(1 * 16),
- getFireColor_FLN(2 * 16), getFireColor_FLN(3 * 16),
-  getFireColor_FLN(4 * 16), getFireColor_FLN(5 * 16),
-   getFireColor_FLN(6 * 16), getFireColor_FLN(7 * 16), 
-   getFireColor_FLN(8 * 16), getFireColor_FLN(9 * 16), 
-   getFireColor_FLN(10 * 16), getFireColor_FLN(11 * 16), 
-   getFireColor_FLN(12 * 16), getFireColor_FLN(13 * 16), 
-   getFireColor_FLN(14 * 16), getFireColor_FLN(15 * 16) ); 
-///////////////////////////////////////////////////
+
+  if (mode_value > MAX_MODE ) mode_value = 0;
+
+  strip.setBrightness(255);
+  FastLED.addLeds<WS2812B, LED_PIN, RGB>(leds1, NUM_LEDS);
+  if (FIRE_PALETTE_F_Linear == 0) gPal = HeatColors_p;
+  else if (FIRE_PALETTE_F_Linear == 1) gPal = CRGBPalette16( CRGB::Black, CRGB::Red, CRGB::Yellow, CRGB::White);
+
+
+  else if (FIRE_PALETTE_F_Linear == 2) gPal = CRGBPalette16( CRGB::Black, CRGB::Blue, CRGB::Aqua, CRGB::White);
+  else if (FIRE_PALETTE_F_Linear == 3) gPal = CRGBPalette16( CRGB::Black, CRGB::Red, CRGB::White);
+  ////////////////////////////////////////
+  randomSeed(analogRead(0));
+  counter_FLN = random(0, 30000);
+  firePalette = CRGBPalette16(
+                  getFireColor_FLN(0 * 16), getFireColor_FLN(1 * 16),
+                  getFireColor_FLN(2 * 16), getFireColor_FLN(3 * 16),
+                  getFireColor_FLN(4 * 16), getFireColor_FLN(5 * 16),
+                  getFireColor_FLN(6 * 16), getFireColor_FLN(7 * 16),
+                  getFireColor_FLN(8 * 16), getFireColor_FLN(9 * 16),
+                  getFireColor_FLN(10 * 16), getFireColor_FLN(11 * 16),
+                  getFireColor_FLN(12 * 16), getFireColor_FLN(13 * 16),
+                  getFireColor_FLN(14 * 16), getFireColor_FLN(15 * 16) );
+  ///////////////////////////////////////////////////
 
 }
-
-
-
-// Функція повертає комбінацію для індексу 0..124
-Triple getCombination(int index) {
-  if (index < 0) index = 0;
-  if (index > 124) index = 124; // 125 комбінацій: 0..124
-
-  Triple t;
-  t.a = index / 25 + 1;        // 0..4 -> +1 => 1..5
-  t.b = (index / 5) % 5 + 1;   // 0..24/5 -> 0..4 -> +1 => 1..5
-  t.c = index % 5 + 1;         // 0..4 -> +1 => 1..5
-  return t;
-}
-
-boolean first_flag = false;
-boolean second_flag = false;
-byte first_index_color = 0;
-byte second_index_color = 0;
-
-byte gr_color_up_1 = 0;
-byte gr_color_up_2 = 0;
-byte gr_color_up_3 = 0;
-
-
-byte gr_color_down_1 = 0;
-byte gr_color_down_2 = 0;
-byte gr_color_down_3 = 0;
 
 
 
@@ -206,159 +249,110 @@ byte gr_color_down_3 = 0;
 
 void loop() {
 
-  Triple tr1 = getCombination(first_index_color);
-  Triple tr2 = getCombination(second_index_color);
+  if (radio.available()) {
 
-   if (radio.available()) {
+
     byte get_info;
     radio.read(&get_info, sizeof(get_info));
-  
-      Serial.print(first_index_color);
-  Serial.print(" ");
-  Serial.println(second_index_color);
-  
-    Serial.println(get_info);
-
-    if(first_flag){
-       first_index_color = get_info-126;
-       first_flag = false;
-    }
-    if(second_flag){
-       second_index_color = get_info-126;
-       second_flag = false;
-    }
-    
-    if(get_info == 253) first_flag = true;
-    if(get_info == 252) second_flag = true;
-    
-     
-    if (get_info <= 6) {
-        current_id = get_info;
-         EEPROM.update(0, current_id); // збереження
-    } 
-    else if (get_info >= 27 && get_info <= 27 + MAX_MODE) {
-        mode_value = get_info - 27;
-         EEPROM.update(1, mode_value); // збереження
-         
-         memset(leds1, 0, NUM_LEDS * sizeof(CRGB));
-         FastLED.show();
-    } 
-    else if (get_info >= 9 && get_info <= 26) {
-        light_value = (get_info - 9) * 15;
-        EEPROM.update(2, light_value); // збереження
+    if (get_info <= MAX_DEVICE_ID) {
+      current_id = get_info;
+      EEPROM.update(0, current_id); // збереження
     }
 
     if (get_info == 254 && (current_id == ID_DEVICE || current_id == 0)) {
-           fill_solid(leds1, NUM_LEDS, CRGB::Red);  // заповнити стрічку зеленим
-           FastLED.show();
-           delay(1000);
-           memset(leds1, 0, NUM_LEDS * sizeof(CRGB));
+      fill_solid(leds1, NUM_LEDS, CRGB::Red);  // заповнити стрічку зеленим
+      FastLED.show();
+      delay(1000);
+      memset(leds1, 0, NUM_LEDS * sizeof(CRGB));
     }
-}
+    // Serial.print(get_info);
 
-  
+    if (current_id == ID_DEVICE || current_id == 0) {
+
+      if ((get_info >= 101 || get_info <= 116) && mode_value > 9)mode_value = 0;
+
+      
+          if (mode_value >= 0 && mode_value <= 5) handleColor(get_info, mode_value);
+
+      if (get_info >= (2 + MAX_DEVICE_ID + 17) && get_info <= (2 + MAX_DEVICE_ID + 17 + MAX_MODE)) {
+        mode_value = get_info - (2 + MAX_DEVICE_ID + 17);
+        EEPROM.update(1, mode_value); // збереження
+
+        memset(leds1, 0, NUM_LEDS * sizeof(CRGB));
+        FastLED.show();
+      }
+      if (get_info >= 1 + MAX_DEVICE_ID  && get_info <= 1 + MAX_DEVICE_ID + 17) {
+        light_value = (get_info - (1 + MAX_DEVICE_ID)) * 15;
+        EEPROM.update(2, light_value); // збереження
+
+      }
+      Serial.println(mode_value);
+    }
+  }
+
+
   //Serial.println(first_index_color);
 
-     switch (mode_value) {
-  
-  case 0: movingGradient(CRGB(tr1.a, tr1.b, tr1.c), CRGB(tr1.a, tr1.b, tr1.c)); break;
-  case 1: movingGradient(CRGB(tr1.a, tr1.b, tr1.c), CRGB(tr2.a, tr2.b, tr2.c));break;
-  case 2:  fireTick_F_LINE(); break;     // 0  - Fire F_LINE
-  case 3:  fireTick_FLN(); break;        // 2  - Fire FLN
-  case 4:  fxFire(); break;              // 3  - Fire fxFire
-  case 5:  fireTick_FLP(); break;        // 5  - Fire FLP
+  switch (mode_value) {
 
-  // 🌈 Райдуга
-  case 6:  rainbow1(); break;            // 6  - Rainbow
-
-  // ✨ Sparkles / Twinkle
-  case 7: TwinklePixels(0, 0, 1000, 5); break;   // 22 - White, freq 1000
-  case 8: TwinklePixels(0, 0, 2000, 5); break;   // 23 - White, freq 2000
-  case 9: TwinklePixels(0, 0, 3000, 5); break;   // 24 - White, freq 3000
-  case 10: TwinklePixels(70, 180, 3000, 5); break;// 25 - Green tone
-  case 11: TwinklePixels(130, 255, 1000, 5); break;// 26 - Blue tone
-  case 12: TwinklePixels(130, 0, 2000, 5); break; // 27 - Blue low sat
-  case 13: TwinklePixels(130, 0, 3000, 5); break; // 28 - Blue low sat 2
-  case 14: TwinklePixels(150, 255, 1000, 5); break;// 29 - Violet tone
-  case 15: TwinklePixels(150, 0, 2000, 5); break; // 30 - Violet low sat
-  case 16: TwinklePixels(150, 0, 3000, 5); break; // 31 - Violet low sat 2
-  case 17: TwinklePixels(200, 255, 1000, 5); break;// 32 - Aqua tone
-  case 18: TwinklePixels(200, 0, 2000, 5); break; // 33 - Aqua low sat
-  case 19: TwinklePixels(200, 0, 3000, 5); break; // 34 - Aqua low sat 2
-  case 20: TwinklePixels(255, 255, 1000, 5); break;// 35 - White bright
-  case 21: TwinklePixels(200, 0, 2000, 5); break; // 36 - Duplicate?
-  case 22: TwinklePixels(200, 0, 3000, 5); break; // 37 - Duplicate?
-
-
-   // 🌌 Градієнти
- // Прості базові кольори
-
-case 23: movingGradient(CRGB(0, 255, 0), CRGB(0, 139, 0)); break;        // 36 - чисто червоний
-case 24: movingGradient(CRGB::Orange, CRGB(255, 140, 0)); break;   // 23 - Orange shades light жовтий
-case 25: movingGradient(CRGB(255, 255, 0), CRGB(255, 165, 0)); break;     // Жовтий 
-
-case 26: movingGradient(CRGB::Red, CRGB(200, 0, 0)); break;       // 21 - Red shades light зелений 
-case 27: movingGradient(CRGB(255, 140, 0), CRGB(255, 69, 0)); break;      // Зеленовато жовтий
-
-
-case 28: movingGradient(CRGB::Red, CRGB::Blue); break;             // 28 - Red → Blue синій зелений
-case 29: movingGradient(CRGB(255, 0, 0), CRGB(200, 50, 50)); break;   // 30 - Red deep зелений
-
-case 30: movingGradient(CRGB::Purple, CRGB(148, 0, 211)); break;   // 26 - Purple shades light голубий 
-case 31: movingGradient(CRGB(75, 0, 130), CRGB(138, 43, 226)); break;     // Синій - синьо білий
-case 32: movingGradient(CRGB(199, 21, 133), CRGB(148, 0, 211)); break;    // простий синьо-бірюзовий колір
-case 33: movingGradient(CRGB(255, 69, 0), CRGB(255, 105, 180)); break; // зелений світло голубий
-case 34: movingGradient(CRGB(255, 105, 180), CRGB(255, 20, 147)); break; // світло голубий
-case 35: movingGradient(CRGB::Blue, CRGB(50, 50, 255)); break;     // 25 - Blue shades light синій
+    case 0: movingGradient(CRGB(set1.g, set1.r, set1.b), CRGB(set2.g, set2.r, set2.b)); break;
+    case 1: movingGradient(CRGB(set1.g, set1.r, set1.b), CRGB(set1.g, set1.r, set1.b)); break;
+    case 2: TwinklePixels(set1.g, set1.r, set1.b, 1000, 5); break;
+    case 3: TwinklePixels(set1.g, set1.r, set1.b, 2000, 5); break;
+    case 4: TwinklePixels(set1.g, set1.r, set1.b, 3000, 5); break;
 
 
 
-case 36: movingGradient(CRGB(0, 255, 255), CRGB(255, 20, 147)); break; // 31 - Cyan → Pink розовий бірюзовий
-case 37: movingGradient(CRGB(0, 255, 127), CRGB(50, 205, 50)); break;     // розовий - пастельний
-case 38: movingGradient(CRGB(50, 205, 50), CRGB(34, 139, 34)); break;     // розовий
-case 39: movingGradient(CRGB(0, 128, 128), CRGB(0, 255, 255)); break;     // Розовий
-case 40: movingGradient(CRGB(64, 224, 208), CRGB(0, 139, 139)); break; // білорожевий
+    // 22 - White, freq 1000
+    case 5:  fireTick_F_LINE(); break;     // 0  - Fire F_LINE
+    case 6:  fireTick_FLN(); break;        // 2  - Fire FLN
+    case 7:  fxFire(); break;              // 3  - Fire fxFire
+    case 8:  fireTick_FLP(); break;        // 5  - Fire FLP
 
-case 41: movingGradient(CRGB(145, 15, 29), CRGB(10, 200, 255)); break; // 29 - Custom 1 зелений розовий
+    // 🌈 Райдуга
+    case 9:  rainbow1(); break;            // 6  - Rainbow
 
-case 42: movingGradient(CRGB(255, 182, 193), CRGB(173, 216, 230)); break; // 32 - Pink → Light Blue
-case 43: movingGradient(CRGB(240, 230, 140), CRGB(152, 251, 152)); break; // 33 - Yellow → Green pastel
-case 44: movingGradient(CRGB(218, 112, 214), CRGB(135, 206, 250)); break; // 34 - Violet → Sky Blue білий
+    // 🌌 Градієнти
 
-case 45: movingGradient(CRGB(0, 255, 80), CRGB(0, 220, 0));  break;        // 36 - чисто червоний
-case 46: movingGradient(CRGB(0, 255, 80), CRGB(0, 220, 0));  break;        // 36 - чисто червоний
 
-// Додаткові цікаві градієнти
+    case 10: movingGradient(CRGB::Blue, CRGB(50, 50, 255)); break;     // 25 - Blue shades light синій
+    case 11: movingGradient(CRGB(50, 205, 50), CRGB(34, 139, 34)); break;     // розовий
+    case 12: movingGradient(CRGB(255, 182, 193), CRGB(173, 216, 230)); break; // 32 - Pink → Light Blue
+    case 13: movingGradient(CRGB(240, 230, 140), CRGB(152, 251, 152)); break; // 33 - Yellow → Green pastel
+    case 14: movingGradient(CRGB(218, 112, 214), CRGB(135, 206, 250)); break; // 34 - Violet → Sky Blue білий
 
+
+      // Додаткові цікаві градієнти
+
+
+  }
+
+
+  stay_ease();
 
 }
 
-
- stay_ease();
-
-}
-
-void stay_ease(){
+void stay_ease() {
   static byte new_light_value = 0;
-  
- 
+
+
   //Serial.println(String(bright) + "-n  " + String(new_bright));
-  if(millis()%5){
-  if(light_value!=new_light_value){
-  if(light_value<new_light_value)new_light_value--;
-  else new_light_value++;
+  if (millis() % 5) {
+    if (light_value != new_light_value) {
+      if (light_value < new_light_value)new_light_value--;
+      else new_light_value++;
+    }
   }
-  }
-  
- FastLED.setBrightness(new_light_value);
- strip.setBrightness(new_light_value);
+
+  FastLED.setBrightness(new_light_value);
+  strip.setBrightness(new_light_value);
 }
 
 
 bool gReverseDirection = false;
 
-#define COOLING  100
-#define SPARKING 80
+#define COOLING  80
+#define SPARKING 180
 
 // Змінна для таймінгу без delay()
 unsigned long prevMillis = 0;
@@ -398,8 +392,8 @@ void Fire2012() {
     CRGB color = HeatColor(heat[j]);
     int pixelnumber = gReverseDirection ? (NUM_LEDS - 1) - j : j;
     leds1[pixelnumber].r = color.g;  // колір green → red
-leds1[pixelnumber].g = color.r;  // колір red → green
-leds1[pixelnumber].b = color.b;
+    leds1[pixelnumber].g = color.r;  // колір red → green
+    leds1[pixelnumber].b = color.b;
   }
 }
 
@@ -411,7 +405,7 @@ struct Pixel {
   unsigned long lastActiveTime = 0; // Час активації
 };
 
-Pixel pixelStates[NUM_LEDS / 5];  
+Pixel pixelStates[NUM_LEDS / 5];
 
 unsigned long previousMillis_stars = 0;
 const uint16_t interval_stars = 5;  // інтервал оновлення
@@ -421,7 +415,7 @@ const uint16_t interval_stars = 5;  // інтервал оновлення
 
 // Якщо ти визначяєш функцію ПІСЛЯ loop(), розкоментуй прототип вище.
 
-void TwinklePixels(uint8_t Color, uint8_t ColorSaturation, uint16_t PixelVolume, uint8_t FadeStep) {
+void TwinklePixels(uint8_t r, uint8_t g, uint8_t b, uint16_t PixelVolume, uint8_t FadeStep) {
   unsigned long currentMillis = millis();
   if (currentMillis - previousMillis_stars < interval_stars) return;
   previousMillis_stars = currentMillis;
@@ -431,29 +425,28 @@ void TwinklePixels(uint8_t Color, uint8_t ColorSaturation, uint16_t PixelVolume,
     uint16_t slot = idx / 5;             // індекс у pixelStates
     Pixel &p = pixelStates[slot];        // посилання для зручності
 
-    // випадкова активація (перевіряємо PixelVolume>0 щоб уникнути random(0))
+    // випадкова активація
     if (PixelVolume > 0 && random(PixelVolume) < 2 && !p.active) {
       p.active = true;
       p.intensity = 0;
       p.lastActiveTime = currentMillis;
     }
 
-    // якщо активний — піднімаємо інтенсивність, потім деактивуємо по часу
     if (p.active) {
       if (p.intensity < 255) p.intensity = qadd8(p.intensity, FadeStep);
-      if (currentMillis - p.lastActiveTime > 500) p.active = false; // 0.5s
+      if (currentMillis - p.lastActiveTime > 500) p.active = false;
     } else {
-      // згасання
       if (p.intensity > 0) p.intensity = qsub8(p.intensity, FadeStep);
     }
 
-    // встановлюємо колір у відповідний LED
-    leds1[idx] = CHSV(Color, ColorSaturation, p.intensity);
+    // застосовуємо інтенсивність як коефіцієнт яскравості
+    leds1[idx].r = (r * p.intensity) / 255;
+    leds1[idx].g = (g * p.intensity) / 255;
+    leds1[idx].b = (b * p.intensity) / 255;
   }
 
   FastLED.show();
 }
-
 
 
 
@@ -462,67 +455,70 @@ uint8_t shift = 0;  //Зміщення градієнта
 unsigned long lastUpdate = 0;  //Час останнього оновлення
 // Функція плавного руху градієнта з параметрами кольорів
 void movingGradient(CRGB color1, CRGB color2) {
-unsigned long currentTime = millis();
-if (currentTime - lastUpdate >= SPEED) {  //Перевіряємо, чи час оновити
-lastUpdate = currentTime;
- for (int i = 0; i < NUM_LEDS; i++) {
-   float angle = (float(i + shift) / NUM_LEDS) * 3.14159 * 2; 
-    //Від 0 до 2π // Інтерполяція між двома кольорами
-     leds1[i].r = int(((sin(angle) + 1.0) / 2.0) * (color2.r - color1.r) + color1.r);
+  unsigned long currentTime = millis();
+  if (currentTime - lastUpdate >= SPEED) {  //Перевіряємо, чи час оновити
+    lastUpdate = currentTime;
+    for (int i = 0; i < NUM_LEDS; i++) {
+      float angle = (float(i + shift) / NUM_LEDS) * 3.14159 * 2;
+      //Від 0 до 2π // Інтерполяція між двома кольорами
+      leds1[i].r = int(((sin(angle) + 1.0) / 2.0) * (color2.r - color1.r) + color1.r);
       leds1[i].g = int(((sin(angle) + 1.0) / 2.0) * (color2.g - color1.g) + color1.g);
-       leds1[i].b = int(((sin(angle) + 1.0) / 2.0) * (color2.b - color1.b) + color1.b); 
-       } FastLED.show(); shift = (shift + 1) % NUM_LEDS; // Плавне циклічне зміщення градієнта
-}
+      leds1[i].b = int(((sin(angle) + 1.0) / 2.0) * (color2.b - color1.b) + color1.b);
+    } FastLED.show(); shift = (shift + 1) % NUM_LEDS; // Плавне циклічне зміщення градієнта
+  }
 }
 
 
 unsigned long previousMillis = 0;
 const int interval = 15;  //Інтервал в мілісекундах
 void rainbow1() {
-static int j = 0;
-unsigned long currentMillis = millis();
-if (currentMillis - previousMillis >= interval) {
-previousMillis = currentMillis;
-  for (int i = 0; i < NUM_LEDS; i++) { leds1[i] = Scroll((i * 256 / NUM_LEDS + j) % 256);
-   }
-    FastLED.show(); j++; 
-    if (j >= 256) { j = 0; } //Перезапуск циклу
-}
+  static int j = 0;
+  unsigned long currentMillis = millis();
+  if (currentMillis - previousMillis >= interval) {
+    previousMillis = currentMillis;
+    for (int i = 0; i < NUM_LEDS; i++) {
+      leds1[i] = Scroll((i * 256 / NUM_LEDS + j) % 256);
+    }
+    FastLED.show(); j++;
+    if (j >= 256) {
+      j = 0;  //Перезапуск циклу
+    }
+  }
 }
 
 
 CRGB Scroll(int pos) {
-CRGB color (0,0,0);
-if(pos < 85) {
-color.g = 0; color.r = ((float)pos / 85.0f) * 255.0f; color.b = 255 - color.r; 
-} else if(pos < 170) {
-color.g = ((float)(pos - 85) / 85.0f) * 255.0f; color.r = 255 - color.g; color.b = 0; 
-} else if(pos < 256) {
-color.b = ((float)(pos - 170) / 85.0f) * 255.0f; color.g = 255 - color.b; color.r = 1; 
-}
-return color;
+  CRGB color (0, 0, 0);
+  if (pos < 85) {
+    color.g = 0; color.r = ((float)pos / 85.0f) * 255.0f; color.b = 255 - color.r;
+  } else if (pos < 170) {
+    color.g = ((float)(pos - 85) / 85.0f) * 255.0f; color.r = 255 - color.g; color.b = 0;
+  } else if (pos < 256) {
+    color.b = ((float)(pos - 170) / 85.0f) * 255.0f; color.g = 255 - color.b; color.r = 1;
+  }
+  return color;
 }
 
 ////
 void fireTick_FLP() {
-static uint32_t prevTime;
-// двигаем пламя
-if (millis() - prevTime > 20) {
-prevTime = millis(); int thisPos = 0, lastPos = 0;
- FOR_i(0, NUM_LEDS) { 
-  leds[i] = getFireColor_FLP((inoise8(i * FIRE_STEP_FLP, counter_FLP))); 
-  } 
-  counter_FLP += 20; strip.show(); 
-}
+  static uint32_t prevTime;
+  // двигаем пламя
+  if (millis() - prevTime > 20) {
+    prevTime = millis(); int thisPos = 0, lastPos = 0;
+    FOR_i(0, NUM_LEDS) {
+      leds[i] = getFireColor_FLP((inoise8(i * FIRE_STEP_FLP, counter_FLP)));
+    }
+    counter_FLP += 20; strip.show();
+  }
 }
 // возвращает цвет огня для одного пикселя
 LEDdata getFireColor_FLP(int val) {
-// чем больше val, тем сильнее сдвигается цвет, падает насыщеность и растёт яркость
-return mHSV(
-  HUE_START_FLP + map(val, 0, 255, 0, HUE_GAP_FLP),  // H
-  constrain(map(val, 0, 255, MAX_SAT_FLP, MIN_SAT_FLP), 0, 255), // S
-  constrain(map(val, 0, 255, MIN_BRIGHT_FLP, MIN_BRIGHT_FLP), 0, 255) // V
-);
+  // чем больше val, тем сильнее сдвигается цвет, падает насыщеность и растёт яркость
+  return mHSV(
+           HUE_START_FLP + map(val, 0, 255, 0, HUE_GAP_FLP),  // H
+           constrain(map(val, 0, 255, MAX_SAT_FLP, MIN_SAT_FLP), 0, 255), // S
+           constrain(map(val, 0, 255, MIN_BRIGHT_FLP, MIN_BRIGHT_FLP), 0, 255) // V
+         );
 }
 /////////////////////////////////////////////////////////////////////////////////
 
@@ -531,7 +527,7 @@ return mHSV(
 //static uint32_t prevTime, prevTime2;
 //// задаёт направление движения зон
 //if (millis() - prevTime >= 800) {
-//prevTime = millis(); FOR_i(0, ZONE_AMOUNT_FLZ - 1) { 
+//prevTime = millis(); FOR_i(0, ZONE_AMOUNT_FLZ - 1) {
 //  if (abs(zoneShift_FLZ[i] - zoneRND_FLZ[i]) < 2) zoneRND_FLZ[i] = random(-ZONE_MAX_SHIFT_FLZ, ZONE_MAX_SHIFT_FLZ);
 //   }
 //
@@ -539,10 +535,10 @@ return mHSV(
 //}
 //// движение зон
 //if (millis() - prevTime2 >= 50) {
-//prevTime2 = millis(); 
-//FOR_i(0, ZONE_AMOUNT_FLZ - 1) { 
+//prevTime2 = millis();
+//FOR_i(0, ZONE_AMOUNT_FLZ - 1) {
 //  zoneShift_FLZ[i] += (zoneRND_FLZ[i] - zoneShift_FLZ[i]) * ZONE_K_FLZ;
-// } 
+// }
 //}
 //}
 
@@ -550,68 +546,71 @@ return mHSV(
 
 
 void fireTick() {
-static uint32_t prevTime, prevTime2;
-// задаём направление движения огня
-if (millis() - prevTime > 100) {
-prevTime = millis(); FOR_i(0, ZONE_AMOUNT_FLZ) { zoneRND_FLZValues_FLZ[i] = random(0, 10); } 
-}
-// двигаем пламя
-if (millis() - prevTime2 > 20) {
-prevTime2 = millis(); int thisPos = 0,
- lastPos = 0;
-  FOR_i(0, ZONE_AMOUNT_FLZ) { 
-    zoneValues_FLZ[i] = (float)zoneValues_FLZ[i] * (1 - SMOOTH_K_FLZ) + (float)zoneRND_FLZValues_FLZ[i] * 10 * SMOOTH_K_FLZ;  
-    //
-    zoneValues_FLZ[i] = (zoneRND_FLZValues_FLZ[i] * 10 - zoneValues_FLZ[i]) * SMOOTH_K_FLZ;
-     if (i < ZONE_AMOUNT_FLZ - 1) thisPos += ZONE_SIZE_FLZ + zoneShift_FLZ[i];
-      else thisPos = NUM_LEDS; if (thisPos > NUM_LEDS) break; // вывести огонь 
-      byte zoneHalf = (thisPos - lastPos) / 2; float valStep = (float)1 / zoneHalf; byte counter = 0; 
-      FOR_j(lastPos, lastPos + zoneHalf) { counter++; if (j > NUM_LEDS) break;
-       leds[j] = getFireColor_FLZ((float)zoneValues_FLZ[i] * counter * valStep);
-        }
-         counter = 0; FOR_j(lastPos + zoneHalf, thisPos) { 
-          counter++; 
-          if (j > NUM_LEDS) break;
-           leds[j] = getFireColor_FLZ((float)zoneValues_FLZ[i] * (zoneHalf - counter) * valStep); 
-           } // вывести цветные полосы //
-           FOR_j(lastPos, thisPos) leds[j] = mHSV(i * 70, 255, 150); lastPos = thisPos; 
-           } 
-           strip.show();
+  static uint32_t prevTime, prevTime2;
+  // задаём направление движения огня
+  if (millis() - prevTime > 100) {
+    prevTime = millis(); FOR_i(0, ZONE_AMOUNT_FLZ) {
+      zoneRND_FLZValues_FLZ[i] = random(0, 10);
+    }
+  }
+  // двигаем пламя
+  if (millis() - prevTime2 > 20) {
+    prevTime2 = millis(); int thisPos = 0,
+              lastPos = 0;
+    FOR_i(0, ZONE_AMOUNT_FLZ) {
+      zoneValues_FLZ[i] = (float)zoneValues_FLZ[i] * (1 - SMOOTH_K_FLZ) + (float)zoneRND_FLZValues_FLZ[i] * 10 * SMOOTH_K_FLZ;
+      //
+      zoneValues_FLZ[i] = (zoneRND_FLZValues_FLZ[i] * 10 - zoneValues_FLZ[i]) * SMOOTH_K_FLZ;
+      if (i < ZONE_AMOUNT_FLZ - 1) thisPos += ZONE_SIZE_FLZ + zoneShift_FLZ[i];
+      else thisPos = NUM_LEDS; if (thisPos > NUM_LEDS) break; // вывести огонь
+    byte zoneHalf = (thisPos - lastPos) / 2; float valStep = (float)1 / zoneHalf; byte counter = 0;
+    FOR_j(lastPos, lastPos + zoneHalf) {
+      counter++; if (j > NUM_LEDS) break;
+      leds[j] = getFireColor_FLZ((float)zoneValues_FLZ[i] * counter * valStep);
+    }
+    counter = 0; FOR_j(lastPos + zoneHalf, thisPos) {
+      counter++;
+      if (j > NUM_LEDS) break;
+      leds[j] = getFireColor_FLZ((float)zoneValues_FLZ[i] * (zoneHalf - counter) * valStep);
+    } // вывести цветные полосы //
+    FOR_j(lastPos, thisPos) leds[j] = mHSV(i * 70, 255, 150); lastPos = thisPos;
+  }
+  strip.show();
 }
 }
 // возвращает цвет огня для одного пикселя
 LEDdata getFireColor_FLZ(int val) {
-// чем больше val, тем сильнее сдвигается цвет, падает насыщеность и растёт яркость
-return mHSV(
-HUE_START_FLZ + val * HUE_COEF_FLZ,  //H 
-constrain(map(val, 20, 60, MAX_SAT_FLZ, MIN_SAT_FLZ), 0, 255), // S 
-constrain(map(val, 20, 60, MIN_BRIGHT_FLZ, MAX_BRIGHT_FLZ), 0, 255) // V 
-);
+  // чем больше val, тем сильнее сдвигается цвет, падает насыщеность и растёт яркость
+  return mHSV(
+           HUE_START_FLZ + val * HUE_COEF_FLZ,  //H
+           constrain(map(val, 20, 60, MAX_SAT_FLZ, MIN_SAT_FLZ), 0, 255), // S
+           constrain(map(val, 20, 60, MIN_BRIGHT_FLZ, MAX_BRIGHT_FLZ), 0, 255) // V
+         );
 }
 /////////////////////////////////////////////////
 void fireTick_FLN() {
-static uint32_t prevTime;
-// задаём направление движения огня
-if (millis() - prevTime > 30) {
-prevTime = millis(); FOR_i(0, NUM_LEDS) {  //
-leds1[i] = getFireColor_FLN(inoise8(i * FIRE_STEP_FLN, i * FIRE_STEP_FLN, counter_FLN)); 
-strip.setHEX(i, getPixColor(ColorFromPalette(firePalette, (inoise8(i * 15, counter_FLN)), 255, LINEARBLEND))); 
-} counter_FLN += 20; strip.show();
-}
+  static uint32_t prevTime;
+  // задаём направление движения огня
+  if (millis() - prevTime > 30) {
+    prevTime = millis(); FOR_i(0, NUM_LEDS) {  //
+      leds1[i] = getFireColor_FLN(inoise8(i * FIRE_STEP_FLN, i * FIRE_STEP_FLN, counter_FLN));
+      strip.setHEX(i, getPixColor(ColorFromPalette(firePalette, (inoise8(i * 15, counter_FLN)), 255, LINEARBLEND)));
+    } counter_FLN += 20; strip.show();
+  }
 }
 
 
 CRGB getFireColor_FLN(int val) {
-// чем больше val, тем сильнее сдвигается цвет, падает насыщеность и растёт яркость
-return CHSV(
-HUE_START_FLN + map(val, 0, 255, 0, HUE_GAP_FLN),  //H 
-constrain(map(val, 0, 255, MAX_SAT_FLN, MIN_SAT_FLN), 0, light_value), // S 
-constrain(map(val, 0, 255, MIN_BRIGHT_FLN, MAX_BRIGHT_FLN), 0, light_value) // V 
-);
+  // чем больше val, тем сильнее сдвигается цвет, падает насыщеность и растёт яркость
+  return CHSV(
+           HUE_START_FLN + map(val, 0, 255, 0, HUE_GAP_FLN),  //H
+           constrain(map(val, 0, 255, MAX_SAT_FLN, MIN_SAT_FLN), 0, light_value), // S
+           constrain(map(val, 0, 255, MIN_BRIGHT_FLN, MAX_BRIGHT_FLN), 0, light_value) // V
+         );
 }
 
 uint32_t getPixColor(CRGB thisPixel) {
-return (((uint32_t)thisPixel.r << 16) | (thisPixel.g << 8) | thisPixel.b);
+  return (((uint32_t)thisPixel.r << 16) | (thisPixel.g << 8) | thisPixel.b);
 }
 ////////////////////////////////////////////////////////////////////////////////////////////
 // ****** ОГОНЬ ******
@@ -638,27 +637,27 @@ return (((uint32_t)thisPixel.r << 16) | (thisPixel.g << 8) | thisPixel.b);
 
 void Fire2012WithPalette()
 {
-// Array of temperature readings at each simulation cell
-static byte heat[NUM_LEDS];
-// Step 1. Cool down every cell a little
-for ( int i = 0; i < NUM_LEDS; i++) {
-heat[i] = qsub8( heat[i], random8(0, ((COOLING_F_Linear * 10) / NUM_LEDS) + 2));
+  // Array of temperature readings at each simulation cell
+  static byte heat[NUM_LEDS];
+  // Step 1. Cool down every cell a little
+  for ( int i = 0; i < NUM_LEDS; i++) {
+    heat[i] = qsub8( heat[i], random8(0, ((COOLING_F_Linear * 10) / NUM_LEDS) + 2));
 
 
-}
-// Step 2. Heat from each cell drifts 'up' and diffuses a little
-for ( int k = NUM_LEDS - 1; k >= 2; k--) {
-heat[k] = (heat[k - 1] + heat[k - 2] + heat[k - 2] ) / 3; 
-}
-// Step 3. Randomly ignite new 'sparks' of heat near the bottom
-if ( random8() < SPARKING_F_Linear ) {
-int y = random8(7); heat[y] = qadd8( heat[y], random8(160, 255) ); 
-}
-// Step 4. Map from heat cells to LED colors
-for ( int j = 0; j < NUM_LEDS; j++) {
-// Scale the heat value from 0-255 down to 0-240 // for best results with color palettes. 
-byte colorindex = scale8(heat[j], 240); strip.setHEX(j, getPixColor(ColorFromPalette(gPal, colorindex))); 
-}
+  }
+  // Step 2. Heat from each cell drifts 'up' and diffuses a little
+  for ( int k = NUM_LEDS - 1; k >= 2; k--) {
+    heat[k] = (heat[k - 1] + heat[k - 2] + heat[k - 2] ) / 3;
+  }
+  // Step 3. Randomly ignite new 'sparks' of heat near the bottom
+  if ( random8() < SPARKING_F_Linear ) {
+    int y = random8(7); heat[y] = qadd8( heat[y], random8(160, 255) );
+  }
+  // Step 4. Map from heat cells to LED colors
+  for ( int j = 0; j < NUM_LEDS; j++) {
+    // Scale the heat value from 0-255 down to 0-240 // for best results with color palettes.
+    byte colorindex = scale8(heat[j], 240); strip.setHEX(j, getPixColor(ColorFromPalette(gPal, colorindex)));
+  }
 }
 
 
@@ -666,21 +665,62 @@ byte colorindex = scale8(heat[j], 240); strip.setHEX(j, getPixColor(ColorFromPal
 
 /////////////////////////////////////////////
 void fireTick_F_LINE() {
-static uint32_t prevTime, prevTime2;
-if (millis() - prevTime > 100) {
-prevTime = millis(); FOR_i(0, ZONE_AMOUNT_F_LINE) { zoneRndValues_F_LINE[i] = random(0, 10); } 
-}
-if (millis() - prevTime2 > 20) {
-prevTime2 = millis(); FOR_i(0, ZONE_AMOUNT_F_LINE) { zoneValues_F_LINE[i] = (float)zoneValues_F_LINE[i] * (1 - SMOOTH_K_F_LINE) + (float)zoneRndValues_F_LINE[i] * 10 * SMOOTH_K_F_LINE; leds[i] = getFireColor_F_LINE(zoneValues_F_LINE[i]); } strip.show(); 
-}
+  static uint32_t prevTime, prevTime2;
+  if (millis() - prevTime > 100) {
+    prevTime = millis(); FOR_i(0, ZONE_AMOUNT_F_LINE) {
+      zoneRndValues_F_LINE[i] = random(0, 10);
+    }
+  }
+  if (millis() - prevTime2 > 20) {
+    prevTime2 = millis(); FOR_i(0, ZONE_AMOUNT_F_LINE) {
+      zoneValues_F_LINE[i] = (float)zoneValues_F_LINE[i] * (1 - SMOOTH_K_F_LINE) + (float)zoneRndValues_F_LINE[i] * 10 * SMOOTH_K_F_LINE;
+      leds[i] = getFireColor_F_LINE(zoneValues_F_LINE[i]);
+    } strip.show();
+  }
 }
 
 
 
 LEDdata getFireColor_F_LINE(int val) {
-return mHSV(
-HUE_START_F_LINE + map(val, 20, 60, 0, HUE_GAP_F_LINE_F_LINE),  //исправлено название переменной 
-constrain(map(val, 20, 60, MAX_SAT_F_LINE, MIN_SAT_F_LINE), 0, 255),
- constrain(map(val, 20, 60, MIN_BRIGHT_F_LINE, MAX_BRIGHT_F_LINE), 0, 255) );
+  return mHSV(
+           HUE_START_F_LINE + map(val, 20, 60, 0, HUE_GAP_F_LINE_F_LINE),  //исправлено название переменной
+           constrain(map(val, 20, 60, MAX_SAT_F_LINE, MIN_SAT_F_LINE), 0, 255),
+           constrain(map(val, 20, 60, MIN_BRIGHT_F_LINE, MAX_BRIGHT_F_LINE), 0, 255) );
 }
 ///////////////////////////////////////////////////
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// ✨ Sparkles / Twinkle
+//  case 7: TwinklePixels(0, 0, 1000, 5); break;   // 22 - White, freq 1000
+//  case 8: TwinklePixels(0, 0, 2000, 5); break;   // 23 - White, freq 2000
+//  case 9: TwinklePixels(0, 0, 3000, 5); break;   // 24 - White, freq 3000
+//  case 10: TwinklePixels(70, 180, 3000, 5); break;// 25 - Green tone
+//  case 11: TwinklePixels(130, 255, 1000, 5); break;// 26 - Blue tone
+//  case 12: TwinklePixels(130, 0, 2000, 5); break; // 27 - Blue low sat
+//  case 13: TwinklePixels(130, 0, 3000, 5); break; // 28 - Blue low sat 2
+//  case 14: TwinklePixels(150, 255, 1000, 5); break;// 29 - Violet tone
+//  case 15: TwinklePixels(150, 0, 2000, 5); break; // 30 - Violet low sat
+//  case 16: TwinklePixels(150, 0, 3000, 5); break; // 31 - Violet low sat 2
+//  case 17: TwinklePixels(200, 255, 1000, 5); break;// 32 - Aqua tone
+//  case 18: TwinklePixels(200, 0, 2000, 5); break; // 33 - Aqua low sat
+//  case 19: TwinklePixels(200, 0, 3000, 5); break; // 34 - Aqua low sat 2
+//  case 20: TwinklePixels(255, 255, 1000, 5); break;// 35 - White bright
+//  case 21: TwinklePixels(200, 0, 2000, 5); break; // 36 - Duplicate?
+//  case 22: TwinklePixels(200, 0, 3000, 5); break; // 37 - Duplicate?
